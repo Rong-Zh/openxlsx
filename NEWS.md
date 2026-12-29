@@ -2,6 +2,7 @@
 
 # openxlsx 4.2.8.1
 
+* Omit worksheet drawing relationships and content type entries for parts that are not saved.
 * Fix for upcoming `testthat` release (@hadley, [#530](https://github.com/ycphs/openxlsx/pull/530))
 * Add overwrite support to writeData() to clear stale cells when rewriting with a smaller data range ([#536](https://github.com/ycphs/openxlsx/pull/536))
 

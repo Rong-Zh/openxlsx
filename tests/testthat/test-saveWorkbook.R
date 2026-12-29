@@ -1,6 +1,48 @@
 
 context("save workbook")
 
+test_that("saveWorkbook only declares drawing parts that it writes", {
+  workbook <- createWorkbook()
+  addWorksheet(workbook, "Data")
+  addWorksheet(workbook, "Image")
+  addWorksheet(workbook, "Comment")
+  writeData(workbook, "Data", 1)
+  writeComment(workbook, "Comment", 1, 1, createComment("A note"))
+  worksheetOrder(workbook) <- c(3, 1, 2)
+
+  first <- temp_xlsx()
+  saveWorkbook(workbook, first)
+
+  image <- system.file("extdata", "einstein.jpg", package = "openxlsx")
+  insertImage(workbook, "Image", image)
+  second <- temp_xlsx()
+  saveWorkbook(workbook, second)
+
+  directory <- tempfile()
+  dir.create(directory)
+  for (file in c(first, second)) {
+    destination <- file.path(directory, basename(file))
+    unzip(file, exdir = destination)
+    part <- function(name) paste(readUTF8(file.path(destination, name)), collapse = "")
+    with_image <- identical(file, second)
+    content_types <- part("[Content_Types].xml")
+    data_rels <- part("xl/worksheets/_rels/sheet1.xml.rels")
+    image_rels <- part("xl/worksheets/_rels/sheet2.xml.rels")
+    comment_rels <- part("xl/worksheets/_rels/sheet3.xml.rels")
+
+    expect_false(grepl("../drawings/", data_rels, fixed = TRUE))
+    expect_false(grepl('PartName="/xl/drawings/drawing1.xml"', content_types, fixed = TRUE))
+    expect_false(grepl('PartName="/xl/drawings/drawing3.xml"', content_types, fixed = TRUE))
+    expect_identical(grepl('Target="../drawings/drawing2.xml"', image_rels, fixed = TRUE), with_image)
+    expect_identical(grepl('PartName="/xl/drawings/drawing2.xml"', content_types, fixed = TRUE), with_image)
+    expect_identical(file.exists(file.path(destination, "xl/drawings/drawing2.xml")), with_image)
+    expect_match(comment_rels, 'Target="../drawings/vmlDrawing3.vml"', fixed = TRUE)
+    expect_true(file.exists(file.path(destination, "xl/drawings/vmlDrawing3.vml")))
+    expect_identical(getSheetNames(file), c("Comment", "Data", "Image"))
+  }
+  unlink(c(first, second, directory), recursive = TRUE)
+})
+
 
 test_that("test return values for saveWorkbook", {
   

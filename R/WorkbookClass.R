@@ -950,6 +950,8 @@ Workbook$methods(
 
     ## write sharedStrings.xml
     ct <- Content_Types
+    drawing_parts <- stri_match_first_regex(ct, 'PartName="/xl/drawings/([^/"]+)"')[, 2L]
+    ct <- ct[is.na(drawing_parts) | drawing_parts %in% list.files(xldrawingsDir)]
     if (length(sharedStrings) > 0) {
       write_file(
         head = sprintf(
@@ -1983,12 +1985,18 @@ Workbook$methods(
                                xldrawingsRelsDir,
                                xlworksheetsDir,
                                xlworksheetsRelsDir) {
-    ## write worksheets
-    # nSheets <- length(worksheets)
+    has_drawing <- vapply(drawings, function(drawing) any(drawing != ""), logical(1L))
+    vml_parts <- list.files(xldrawingsDir, pattern = "\\.vml$")
+    drawing_parts <- c(sprintf("drawing%d.xml", which(has_drawing)), vml_parts)
 
     for (i in seq_along(worksheets)) {
-      ## Write drawing i (will always exist) skip those that are empty
-      if (any(drawings[[i]] != "")) {
+      # The workbook reserves drawing relationship IDs even for sheets without drawings.
+      ws_rels <- worksheets_rels[[i]]
+      targets <- stri_match_first_regex(ws_rels, 'Target="(?:\\.\\./|/xl/)drawings/([^/"]+)"')[, 2L]
+      drawing_links <- grepl(' Type="[^"]+/(drawing|vmlDrawing)"', ws_rels)
+      ws_rels <- ws_rels[!drawing_links | is.na(targets) | targets %in% drawing_parts]
+
+      if (has_drawing[i]) {
         write_file(
           head = '<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">',
           body = pxml(drawings[[i]]),
@@ -2039,13 +2047,17 @@ Workbook$methods(
 
         write_file(
           head = '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">',
-          body = pxml(worksheets_rels[[i]]),
+          body = pxml(ws_rels),
           tail = "</Relationships>",
           fl = file.path(chartSheetRelsDir, sprintf("sheet%s.xml.rels", i))
         )
       } else {
         ## Write worksheets
         ws <- worksheets[[i]]
+        if (!sprintf("vmlDrawing%d.vml", i) %in% vml_parts &&
+            identical(ws$legacyDrawing, '<legacyDrawing r:id="rIdvml"/>')) {
+          ws$legacyDrawing <- character(0)
+        }
         hasHL <-
           ifelse(length(worksheets[[i]]$hyperlinks) > 0, TRUE, FALSE)
 
@@ -2099,8 +2111,7 @@ Workbook$methods(
 
 
         ## write worksheet rels
-        if (length(worksheets_rels[[i]]) > 0) {
-          ws_rels <- worksheets_rels[[i]]
+        if (length(ws_rels) > 0) {
           if (hasHL) {
             h_inds <- stri_join(seq_along(worksheets[[i]]$hyperlinks), "h")
             ws_rels <-
